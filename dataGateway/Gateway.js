@@ -140,7 +140,7 @@ const REGISTRY = [
       sheets: {
         Members:      {key: "MemberID", headerRow: 1, headers: ["MemberID", "FirstName", "LastName", "Email", "Status"]},
         ClassMembers: {key: "BoatID", headerRow: 1, headers: ["BoatID","Active","Member","Class","SailNo","Model","Handicap","HRN","GH","GH HCap","Hull Colour","ClassId"]},
-        Committee: {key: "Role", headerRow: 2, headers: ["Role","Member","Email","Phone #","Notify Member Application","Approve Member Application","Start of Term","End of Term","Constitutional Office Bearers"]},
+        Committee: {key: "Role", headerRow: 2, headers: ["Role","Member","Email","Phone #","Notify Member Application","Approve Member Application","Start of Term","End of Term","Constitutional Office Bearers","ID"]},
         Classes: {key: "ClassID", headerRow: 1,headers: ["ClassID","ClassName","Coordinator","Restrictions","Handicap","Insignia"]},
         Regattas: {key: "ID",headerRow: 1, headers: ["ID","ChampionshipName","Class","RegattaType","WeekofMonth","Time","Hcap Formula","<4","<7","<13","13+","formatId","EntryRequired","RegCloseAfterRace","MinEntries","RegStatus","EligibleStarters"]}
       }
@@ -180,7 +180,7 @@ const REGISTRY = [
       spreadsheetId: "1s9zOeaGiWEshpgWYJO_5VaF1OggvnM_b2mRVsotxcbs",
       defaultSheet: "Notes",
       sheets: {
-        Notes: {key: "NoteID", headerRow: 1,headers: ["NoteID","Date","Topic","SubTopic","Note","Attachments","CopyIn","CreatedAt","LastUpdated","Status"]},
+        Notes: {key: "NoteID", headerRow: 1,headers: ["NoteID","Date","Topic","SubTopic","Note","Attachments","CopyIn","CreatedAt","LastUpdated","Status","Type","PublishDate","PublishDays","Links"]},
         Actions: {key: "ActionID", headerRow: 1,headers: ["ActionID","NoteID","Action","ActionBy","DateBy","Member","Status","CreatedAt"]}, 
         Topics: {key: "TopicID", headerRow: 1,headers: ["TopicID","Topic","CreatedAt","NoteCount"]}
       }
@@ -233,7 +233,7 @@ const REGISTRY = [
       spreadsheetId: "1GyjVfQpgQbxL8TF87Eaa-mFyLdqW_C8oxdl9OZfxYls",
       defaultSheet: "Queue",
       sheets: {
-        Queue: {key: "PostID", headerRow: 1,headers: ["Status","SpreadsheetId","SheetId","SpreadsheetName","SheetName","RegattaName","RaceDate","RaceReport","Created","Started","PostID","Completed","Error"]}
+        Queue: {key: "HexKey", headerRow: 1, headers: ["Status","PostType","HexKey","SpreadsheetId","SheetId","SpreadsheetName","SheetName","RegattaName","RaceDate","BackgroundImgID","WeatherSnippet","TagLine","RaceReport","Created","Started","PostID","Completed","Error"]}
       }
     }
   },
@@ -255,6 +255,7 @@ const REGISTRY = [
 function doGet(e) {
   const params = e ? e.parameter : {};
   const action = params.action;
+  if (action === "getNotices") return json({ success: true, values: getNotices_() });
   return handleAction(action, params);
 }
 
@@ -275,6 +276,8 @@ function doPost(e) {
     // Merge URL query parameters with post body payload (body takes precedence)
     payload = Object.assign({}, queryParams, bodyParams);
     const action = payload.action;
+
+    if (action === "getNotices") return json({ success: true, values: getNotices_() });
     
     // FIX: Call authorize() from Auth.js. 
     // This handles PUBLIC_ACTIONS, verifies the token, AND sets CURRENT_ROLE.
@@ -306,11 +309,6 @@ function handleAction(action, payload,e) {
       case "getMyProfile":    return json({ success: true, ...getMyProfile_(CURRENT_USER) });
       case "updateMyProfile": return mpGuard_("update", "Members", () => updateMyProfile_(CURRENT_USER, payload.fields || {}, payload.boats || []));
       case "addMyBoat":       return mpGuard_("append", "ClassMembers", () => addMyBoat_(CURRENT_USER, payload.boat || {}));
-
-      case "passwordLogin": {
-        const s = passwordLogin(payload.userId, payload.password);
-        return s ? json({ success: true, ...s }) : json({ code: "AUTH", error: "Invalid userid or password" });
-        }
 
       case "changePassword": {
         const err = changePassword(payload.oldPassword, payload.newPassword);
@@ -454,7 +452,7 @@ function handleAction(action, payload,e) {
         case "appendAvgScrReq": {
             const r = payload.rowData || {};
             r.memberEmail = lookupMemberEmail(r.memberName);
-        console.log("email: " + r.memberEmail + " name: " + r.memberName);
+
             if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(r.memberEmail)) return json({ error: "No valid email on file for this member" });
             if (Object.values(r).some(v => String(v).length > 200)) return json({ error: "Value too long" });
             const cache = CacheService.getScriptCache();
@@ -512,12 +510,19 @@ function handleAction(action, payload,e) {
       return json({success: true, domain: domain, sheetName: sheetName, layout: getSheetLayout(domain, sheetName)});
     }
 
-    if (action === "svc") {            // server-to-server from the Email Gateway
-      const k = PropertiesService.getScriptProperties().getProperty("INTERNAL_KEY");
-      if (!k || !_eq(payload.key || "", k)) return json({ code: "AUTH", error: "Unauthorized" });
+    if (action === "svc") {            // server-to-server from the Email Gateway / Election script
+      const key = PropertiesService.getScriptProperties().getProperty("INTERNAL_KEY");
+      if (!key || !_eq(payload.key || "", key)) return json({ code: "AUTH", error: "Unauthorized" });
       const op = payload.op;
-      if (!["append", "update", "delete"].includes(op) || payload.domain !== "tracking" ||
-          !["Tracking", "Sent", "Drafts"].includes(payload.sheet)) return json({ code: "FORBIDDEN", error: "Forbidden" });
+      const SVC_OK = {
+        tracking: ["Tracking", "Sent", "Drafts"],
+        members:  ["Committee", "Members"]
+      };
+      const badOp    = !["append", "update", "delete"].includes(op);
+      const badSheet = !(SVC_OK[payload.domain] || []).includes(payload.sheet);
+      const badField = payload.sheet === "Members" &&
+                       Object.keys(payload.updates || {}).some(f => f !== "Committee");
+      if (badOp || badSheet || badField) return json({ code: "FORBIDDEN", error: "Forbidden" });
       CURRENT_USER = "SMMC Auto Bot"; CURRENT_ROLE = "editor";
       return handleAction(op, Object.assign({}, payload, { action: op }), e);
     }
@@ -1000,6 +1005,32 @@ function findResults(domain, sheetName, filtersArray) {
   return rowsToObjects(rawHeaders.map(h => String(h).trim()), filteredRows, false);
 }
 
+function getNotices_() {
+  const tz = Session.getScriptTimeZone();
+  const ymd = v => {
+    const s = String(v || "").trim();
+    if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return s;
+    const d = new Date(v);
+    return s && !isNaN(d) ? Utilities.formatDate(d, tz, "yyyy-MM-dd") : "";
+  };
+  const addDays = (s, n) => { const d = new Date(s + "T12:00:00Z"); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
+  const today = Utilities.formatDate(new Date(), tz, "yyyy-MM-dd");
+
+  return getSheetDataCached("notes", "Notes").map(r => {
+    if (String(r.Type).trim().toLowerCase() !== "notice") return null;
+    if (["complete", "archived"].includes(String(r.Status).trim().toLowerCase())) return null;
+    const pub = ymd(r.PublishDate), days = parseInt(r.PublishDays, 10) || 0;
+    const end = days > 0 && pub ? addDays(pub, days) : "";   // exclusive
+    if (!pub || today < pub || (end && today >= end)) return null;
+    const links = String(r.Links || "").split(/\r?\n|;/).map(s => s.trim()).filter(Boolean).map(s => {
+      const [a, b] = s.includes("|") ? s.split("|") : ["", s];
+      return { label: a.trim(), url: b.trim() };
+    });
+    return { id: r.NoteID, title: r.SubTopic || String(r.Note).split("\n")[0], text: r.Note,
+             published: pub, expires: end ? addDays(end, -1) : "", links };
+  }).filter(Boolean).sort((a, b) => b.published.localeCompare(a.published));
+}
+
 function generateVariableRegistry() {
   const ss = SpreadsheetApp.openById(CONFIG_SPREADSHEET_ID);
   let sheet = ss.getSheetByName("VariableRegistry");
@@ -1142,6 +1173,7 @@ function addMyBoat_(email, b) {
 
 function updateMyProfile_(email, f, boats) {
   const m = myMemberRow_(email); let n = 0;
+  const rid = m.get("MemberID") || email;
   MP_SELF.forEach(k => {
     const c = mpCol_(m.h, k); if (!(k in f) || c < 0) return;
     const val = k === "WhatsApp" ? (f[k] === true || f[k] === "true") : mpClean_(f[k]);
