@@ -72,3 +72,26 @@ function processFacebookQueueRow(row, rowIndex, queueSheet) {
     annotateRoundSheet(spreadsheetID, postId);
   }
 }
+
+/**
+ * Annotates the source results spreadsheet in Google Drive
+ * with the Facebook Post ID and publication timestamp.
+ *
+ * @param {string} spreadsheetID - Google Drive file ID of the results spreadsheet.
+ * @param {string} postId - Facebook Post ID returned by the Graph API.
+ */
+function annotateRoundSheet(spreadsheetID, postId) {
+  if (!spreadsheetID || !postId) return;
+  
+  try {
+    const file = DriveApp.getFileById(spreadsheetID);
+    const currentDesc = file.getDescription() || "";
+    const stamp = `Facebook posted\nPost ID: ${postId}\n${new Date().toISOString()}`;
+    const newDesc = currentDesc ? `${currentDesc}\n\n${stamp}` : stamp;
+    
+    file.setDescription(newDesc);
+  } catch (e) {
+    // Non-fatal: log warning so metadata failure does not crash the posting queue
+    console.warn(`Could not annotate file ${spreadsheetID}: ${e.message}`);
+  }
+}
