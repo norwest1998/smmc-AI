@@ -13,7 +13,9 @@ function enqueueFacebookFromSidebar(sheetName, regattaName, raceDate, raceReport
   });
 }
 
-/* ---- Social event results -> Facebook ---- */
+/* ---- Social event results -> Facebook ----
+ * The capture page saves social results to the Processed folder with the description
+ * "Social Event results Processed". New files with postFacebook = true are queued here. */
 const SOCIAL_RESULTS_DESC = 'Social Event results Processed';
 const PROCESSED_FOLDER_ID = '1Ulparqx_-h8v6bUqgMGDyNBo-5tU5duR';
 
@@ -25,7 +27,7 @@ function enqueueSocialResults_() {
   const cfg = getConfig();
   const sheet = SpreadsheetApp.openById(cfg.fbPostingSheetID).getSheetByName('Queue');
   const queued = new Set(sheet.getDataRange().getValues().slice(1)
-    .filter(r => r[1] === 'SOCIAL_RESULTS').map(r => String(r[3])));
+    .filter(r => r[1] === 'SOCIAL_RESULTS').map(r => String(r[3])));          // Col 4 = Drive file id
 
   const since = new Date(Date.now() - 2 * 86400000).toISOString();
   const files = DriveApp.getFolderById(cfg.processedFolderId || PROCESSED_FOLDER_ID)
@@ -42,6 +44,7 @@ function enqueueSocialResults_() {
   }
 }
 
+// Low-point standings: finish position = points; DNF / DNS / not placed = entries + 1
 function socialStandings_(d) {
   const dnfPts = d.entries.length + 1;
   const rows = d.entries.map(e => ({ id: String(e.boatId), sail: e.sailNo, name: e.member, pts: [] }));

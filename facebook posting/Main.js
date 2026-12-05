@@ -54,6 +54,7 @@ function processFacebookQueueRow(row, rowIndex, queueSheet) {
       caption = `Upcoming Event: ${regattaName} on ${raceDate}`;
     }
   } else if (postType === 'SOCIAL_RESULTS') {
+    // Social event: Col 4 holds the Drive file id of the captured results JSON
     const data = readJsonFile_(spreadsheetID);
     pngBlob = renderSocialResultsPNG(data);
     if (!caption) caption = socialCaption_(data);

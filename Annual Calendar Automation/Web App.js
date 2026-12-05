@@ -300,7 +300,7 @@ function doPost(e) {
 
     const p = verifyToken(body.token);
     if (!p) return json({ success: false, code: "AUTH", error: "Unauthorized" });
-    if (body.action && p.role === "viewer")
+    if (body.action && p.role === "viewer" && !viewerMaySocial_(body))
       return json({ success: false, code: "FORBIDDEN", error: "Forbidden" });
 
     console.log("action: " + body.action);
@@ -364,4 +364,24 @@ function verifyToken(t) {
   if (d) return null;
   const p = JSON.parse(Utilities.newBlob(Utilities.base64DecodeWebSafe(b)).getDataAsString());
   return p.exp > Date.now() ? p : null;
+}
+
+// Viewers (members) may capture Social events only: draft sync, status changes and event lookup
+const VIEWER_SOCIAL_ACTIONS = ["loadCapture", "saveCapture", "getEvent", "setResults"];
+const VIEWER_SOCIAL_STATUSES = ["In Progress", "No Score", "Processed"];
+
+function viewerMaySocial_(b) {
+  if (!VIEWER_SOCIAL_ACTIONS.includes(b.action)) return false;
+  if (b.action === "setResults" && !VIEWER_SOCIAL_STATUSES.includes(b.results)) return false;
+  return isSocialEvent_(b.hexKey || b.event);
+}
+
+function isSocialEvent_(hexKey) {
+  if (!hexKey) return false;
+  const sh = SpreadsheetApp.getActiveSpreadsheet().getSheetByName("Event Data");
+  if (!sh) return false;
+  const v = sh.getDataRange().getValues(), h = v[0].map(x => String(x).trim());
+  const iKey = h.indexOf("HexKey"), iCls = h.indexOf("Class"), iType = h.indexOf("Event Type");
+  const row = v.find((r, i) => i > 0 && String(r[iKey]).trim() === String(hexKey).trim());
+  return !!row && (String(row[iCls]).trim() === "Social" || String(row[iType]).trim() === "Social");
 }
