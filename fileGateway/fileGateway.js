@@ -22,7 +22,7 @@ function doGet(e) {
             case "readFile":   return readFile(fileId);
             case 'listErrorFiles':   return efListErrorFiles_();
             case "updateFile": return updateFile(fileId, e.parameter.data);
-            case "uploadNew":  return uploadNew(e.parameter.folder, e.parameter.name, e.parameter.id, e.parameter.data, e.parameter.mimeType);
+            case "uploadNew":  return uploadNew(e.parameter.folder, e.parameter.name, e.parameter.id, e.parameter.data, e.parameter.mimeType, e.parameter.description);
             case "fileMeta":      return fileMeta(e.parameter.fileId);
             case "archiveFile":   return archiveFile(e.parameter.fileId);
             case "listRecursive": return listRecursive(e.parameter.folderId);
@@ -53,7 +53,7 @@ function doPost(e) {
             case "listFolder": return listFolder(body.folder);
             case "readFile":   return readFile(body.fileId);
             case "updateFile": return updateFile(body.fileId, body.data);
-            case "uploadNew":  return uploadNew(body.folder, body.name, e.parameter.id, body.data, body.mimeType);
+            case "uploadNew":  return uploadNew(body.folder, body.name, body.id, body.data, body.mimeType, body.description);
             case "fileMeta":      return fileMeta(body.fileId);
             case "archiveFile":   return archiveFile(body.fileId);
             case "listRecursive": return listRecursive(body.folderId);
@@ -220,15 +220,15 @@ function updateFile(fileId, b64) {
   return respond({ id: fileId, name: file.getName(), mimeType: file.getMimeType() });
 }
 
-function uploadNew(folderKey, name, id, b64, mimeType) {
+function uploadNew(folderKey, name, id, b64, mimeType, description) {
   const folderId = FOLDERS[folderKey];
   if (!folderId) return respond({ error: "Unknown folder" });
   if (!name || !b64) return respond({ error: "name and data required" });
   const safeName = String(name).replace(/[\\\/:*?"<>|]/g, "_").slice(0, 200);
   const blob = Utilities.newBlob(Utilities.base64Decode(b64), mimeType || "application/octet-stream", safeName);
   const file = DriveApp.getFolderById(folderId).createFile(blob);
-  const currentDesc = file.getDescription();
-  file.setDescription(currentDesc + " Event: " + String(id).trim());
+  const baseDesc = description ? String(description).trim().slice(0, 200) : (file.getDescription() || "");
+  file.setDescription((baseDesc + " Event: " + String(id || "").trim()).trim());
 
   return respond({ fileId: file.getId(), link: file.getUrl() });
 }

@@ -1,6 +1,7 @@
 /* Main.js */
 
 function processNextFacebookPost() {
+  try { enqueueSocialResults_(); } catch (e) { console.warn('Social results enqueue failed', e); }
   const cfg = getConfig();
   const ss = SpreadsheetApp.openById(cfg.fbPostingSheetID);
   const sheet = ss.getSheetByName('Queue');
@@ -52,6 +53,10 @@ function processFacebookQueueRow(row, rowIndex, queueSheet) {
     if (!caption) {
       caption = `Upcoming Event: ${regattaName} on ${raceDate}`;
     }
+  } else if (postType === 'SOCIAL_RESULTS') {
+    const data = readJsonFile_(spreadsheetID);
+    pngBlob = renderSocialResultsPNG(data);
+    if (!caption) caption = socialCaption_(data);
   } else {
     // Standard race results processor
     pngBlob = renderRoundSheetToPNG(spreadsheetID, roundSheetId);
