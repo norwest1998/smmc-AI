@@ -87,7 +87,11 @@ function createWednesdayEventNotices() {
       "",                       // 17: Completed
       ""                        // 18: Error
     ]);
+
+  notifyCoordinatorOfDraft_(seriesName, raceDate, draftKey, caption, weather);
+
   }
+
 }
 
 // 2. THURSDAY 08:00 TRIGGER: Auto-Approve Remaining DRAFT Notices
@@ -224,21 +228,60 @@ ${opts.weather}
 💬 WhatsApp: ${CLUB_INFO.whatsApp}
 📧 Contact: ${CLUB_INFO.email}
 
-#SMMC #RadioSailing #ModelYachts #SydneySailing`;
+#SMMC #RadioSailing #ModelYachts #SAILING@NORWEST`;
 }
 
 function fetchWeatherForecast_(targetDateStr) {
   const cfg = getConfig();
+  
   if (cfg.weatherApiUrl) {
     try {
-      const res = UrlFetchApp.fetch(`${cfg.weatherApiUrl}?date=${encodeURIComponent(targetDateStr)}`, { muteHttpExceptions: true });
-      const data = JSON.parse(res.getContentText());
-      if (data && data.summary) return data;
+      // Append ?action=data or &action=data properly depending on URL format
+      const delim = cfg.weatherApiUrl.includes('?') ? '&' : '?';
+      const url = `${cfg.weatherApiUrl}${delim}action=data`;
+      
+      const res = UrlFetchApp.fetch(url, { muteHttpExceptions: true });
+      const json = JSON.parse(res.getContentText());
+
+      if (json && Array.isArray(json.forecast) && json.forecast.length > 0) {
+        // Match by ISO date, formatted date, or fallback to upcoming Saturday / first available day
+        const match = json.forecast.find(f => 
+          f.date === targetDateStr || 
+          f.dateFormatted === targetDateStr || 
+          (f.dateFormatted && String(targetDateStr).includes(f.dateFormatted))
+        ) || json.forecast.find(f => f.day === "Saturday") || json.forecast[0];
+
+        if (match) {
+          const summary = `${match.icon} ${match.desc} | Temp: ${match.min}°C – ${match.max}°C | Wind: ${match.wind} (${match.windScale}) | Rain: ${match.rain}`;
+          
+          return {
+            summary: summary,
+            icon: match.icon,
+            desc: match.desc,
+            min: match.min,
+            max: match.max,
+            wind: match.wind,
+            windScale: match.windScale,
+            rain: match.rain,
+            bgDriveUrl: match.bg
+          };
+        }
+      }
+
+      // Direct fallback if the API returns a pre-assembled summary object
+      if (json && json.summary) {
+        return json;
+      }
+      
     } catch (e) {
-      console.warn("Weather fetch error:", e);
+      console.warn("Weather API fetch error:", e);
     }
   }
-  return { summary: "Forecast: Light to moderate breeze. Full morning update on club channel." };
+
+  // Fallback default if weather API fails or is unconfigured
+  return { 
+    summary: "Forecast: Light to moderate breeze. Full morning update on club channel." 
+  };
 }
 
 function getDefaultBackgroundImageId_(className, folderId) {

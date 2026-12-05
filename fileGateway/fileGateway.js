@@ -5,7 +5,8 @@ const FOLDERS = {
     upload:    "1kLfQOZYgzjLS5drf4bDX5q-vR3nhcTSI",
     processed: "1Ulparqx_-h8v6bUqgMGDyNBo-5tU5duR",
     overall:   "1c8YEM-I5wxkHMNXL658WEu2n5ylDYfuO",
-    documents: "1h-nPRC_EH2G-SG8PqDWU0WXfTTpO4feM"
+    documents: "1h-nPRC_EH2G-SG8PqDWU0WXfTTpO4feM",
+    templates: "18wAWhiWxUHBsj9KGeP_U4aAh_2Vlk63P"
 
 };
 
@@ -26,6 +27,7 @@ function doGet(e) {
             case "archiveFile":   return archiveFile(e.parameter.fileId);
             case "listRecursive": return listRecursive(e.parameter.folderId);
             case "listChildren":  return listChildren(e.parameter.folderId);
+            case "listBackgroundImages": return listBackgroundImages();
             default:           return respond({ error: "Unknown action: " + action });
         }
     } catch(err) {
@@ -56,12 +58,58 @@ function doPost(e) {
             case "archiveFile":   return archiveFile(body.fileId);
             case "listRecursive": return listRecursive(body.folderId);
             case "listChildren":  return listChildren(body.folderId);
+            case "listBackgroundImages": return listBackgroundImages();
+            case "uploadNoticeBackground": return uploadNoticeBackground(body.name, body.data, body.mimeType);
 
             default: return respond({ error: "Unknown action: " + body.action });
         }
     } catch (err) {
         return respond({ error: err.message });
     }
+}
+
+// Series Event Notices  ---------------------------------------
+function listBackgroundImages() {
+    const folderId = FOLDERS.templates;
+    if (!folderId) return respond({ error: "Upload folder ID not configured" });
+
+    const folder = DriveApp.getFolderById(folderId);
+    const it = folder.getFiles();
+    const files = [];
+
+    while (it.hasNext()) {
+        const f = it.next();
+        const m = f.getMimeType();
+        if (m && m.startsWith("image/")) {
+            files.push({
+                id: f.getId(),
+                name: f.getName(),
+                mimeType: m
+            });
+        }
+    }
+    return respond({ success: true, files: files });
+}
+
+function uploadNoticeBackground(name, b64Data, mimeType) {
+    if (!name || !b64Data) return respond({ error: "File name and base64 data required" });
+
+    const folderId = FOLDERS.templates;
+    if (!folderId) return respond({ error: "Upload folder ID not configured" });
+
+    const folder = DriveApp.getFolderById(folderId);
+    const safeName = String(name).replace(/[\\/:*?"<>|]/g, "_").slice(0, 200);
+    const blob = Utilities.newBlob(Utilities.base64Decode(b64Data), mimeType || "image/jpeg", safeName);
+    
+    const file = folder.createFile(blob);
+    file.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW);
+
+    return respond({
+        success: true,
+        fileId: file.getId(),
+        name: file.getName(),
+        url: file.getUrl()
+    });
 }
 
 function listFolder(folderKey) {
